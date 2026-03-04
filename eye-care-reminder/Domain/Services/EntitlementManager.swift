@@ -100,6 +100,17 @@ final class EntitlementManager {
         isPremium = false
     }
 
+    // MARK: - Dev Mode Unlock (for testing)
+
+    /// Manually toggle Pro for development/testing.
+    func devModeUnlock() {
+        isPremium = true
+    }
+
+    func devModeLock() {
+        isPremium = false
+    }
+
     // MARK: - Transaction Listener
 
     private func listenForTransactions() -> Task<Void, Never> {

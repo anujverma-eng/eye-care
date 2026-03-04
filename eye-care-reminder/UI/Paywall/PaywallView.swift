@@ -14,27 +14,30 @@ struct PaywallView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        VStack(spacing: EGSpacing.lg) {
-            // Close button
-            HStack {
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(EGColor.textSecondary)
+        ScrollView {
+            VStack(spacing: EGSpacing.lg) {
+                // Close button
+                HStack {
+                    Spacer()
+                    Button { dismiss() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title2)
+                            .foregroundStyle(EGColor.textSecondary)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-            }
 
-            proBadgeAnimation
-            titleSection
-            featuresList
-            purchaseButton
-            footerLinks
+                proBadgeAnimation
+                titleSection
+                featuresList
+                purchaseButton
+                footerLinks
+            }
+            .padding(EGSpacing.xl)
         }
-        .padding(EGSpacing.xl)
-        .frame(width: 400, height: 540)
+        .frame(width: 420, height: 580)
         .background(EGColor.background)
+        .preferredColorScheme(.dark)
     }
 
     // MARK: - Pro Badge
@@ -79,24 +82,61 @@ struct PaywallView: View {
 
     private var purchaseButton: some View {
         VStack(spacing: EGSpacing.sm) {
-            Button {
-                Task { await purchase() }
-            } label: {
+            if EntitlementManager.shared.isPremium {
+                // Already purchased
                 HStack {
-                    if isPurchasing {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                    Text(purchaseLabel)
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                    Text("You are a Pro user!")
                         .font(.headline)
+                        .foregroundStyle(.green)
                 }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity)
                 .padding(.vertical, EGSpacing.md)
-                .background(EGColor.proAccent, in: RoundedRectangle(cornerRadius: 12))
+            } else if let product = EntitlementManager.shared.proProduct {
+                // Product loaded — show purchase button
+                Button {
+                    Task { await purchase() }
+                } label: {
+                    HStack {
+                        if isPurchasing {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                        Text("Unlock Pro — \(product.displayPrice)")
+                            .font(.headline)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, EGSpacing.md)
+                    .background(EGColor.proAccent, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .disabled(isPurchasing)
+            } else {
+                // No StoreKit config / product not available
+                VStack(spacing: EGSpacing.sm) {
+                    Text("Pro is available as an in-app purchase")
+                        .font(.body)
+                        .foregroundStyle(EGColor.textSecondary)
+                        .multilineTextAlignment(.center)
+
+                    Text("⚠️ Product not found — make sure you have a StoreKit configuration file in Xcode for testing.")
+                        .font(.caption)
+                        .foregroundStyle(EGColor.complianceAmber)
+                        .multilineTextAlignment(.center)
+                        .padding(EGSpacing.sm)
+                        .background(EGColor.surface, in: RoundedRectangle(cornerRadius: 8))
+
+                    // Dev mode: unlock for testing
+                    Button("🔓 Unlock Pro (Dev Mode)") {
+                        EntitlementManager.shared.devModeUnlock()
+                        dismiss()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.green)
+                    .controlSize(.regular)
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(isPurchasing)
 
             if let error = errorMessage {
                 Text(error)
@@ -130,13 +170,6 @@ struct PaywallView: View {
     }
 
     // MARK: - Helpers
-
-    private var purchaseLabel: String {
-        if let product = EntitlementManager.shared.proProduct {
-            return "Unlock Pro — \(product.displayPrice)"
-        }
-        return "Unlock Pro"
-    }
 
     private func purchase() async {
         isPurchasing = true

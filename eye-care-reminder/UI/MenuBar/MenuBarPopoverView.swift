@@ -12,25 +12,46 @@ struct MenuBarPopoverView: View {
 
     @Bindable var viewModel: MenuBarViewModel
     @Environment(\.openWindow) private var openWindow
+    @State private var showOnboarding = false
+    @State private var showPaywall = false
 
     // MARK: - Body
 
     var body: some View {
         VStack(spacing: 0) {
             headerRow
-            Divider().opacity(0.3)
+            Divider().opacity(0.3).padding(.horizontal, EGSpacing.sm)
             timerSection
             complianceRow
-            Divider().opacity(0.3)
+            Divider().opacity(0.3).padding(.horizontal, EGSpacing.sm)
             quickActionsRow
-            Divider().opacity(0.3)
+            Divider().opacity(0.3).padding(.horizontal, EGSpacing.sm)
             statsRow
-            Divider().opacity(0.3)
+            Divider().opacity(0.3).padding(.horizontal, EGSpacing.sm)
             footerRow
         }
         .padding(EGSpacing.md)
-        .frame(width: EGLayout.popoverWidth)
         .background(EGColor.background)
+        .onAppear {
+            // Show onboarding on first launch
+            if !viewModel.settings.hasCompletedOnboarding {
+                showOnboarding = true
+            }
+            viewModel.refreshTodayStats()
+        }
+        .sheet(isPresented: $showOnboarding) {
+            OnboardingView(
+                settings: viewModel.settings,
+                permissionsManager: viewModel.permissionsManager,
+                onComplete: {
+                    showOnboarding = false
+                    viewModel.startTimer()
+                }
+            )
+        }
+        .sheet(isPresented: $showPaywall) {
+            PaywallView()
+        }
     }
 
     // MARK: - Header
@@ -56,10 +77,10 @@ struct MenuBarPopoverView: View {
             }
             .buttonStyle(.plain)
         }
-        .padding(.bottom, EGSpacing.md)
+        .padding(.bottom, EGSpacing.sm)
     }
 
-    // MARK: - Timer Ring
+    // MARK: - Timer Ring Section
 
     private var timerSection: some View {
         VStack(spacing: EGSpacing.sm) {
@@ -79,17 +100,34 @@ struct MenuBarPopoverView: View {
                 )
 
             if viewModel.isMeetingMode {
-                HStack(spacing: EGSpacing.xs) {
-                    Circle()
-                        .fill(EGColor.complianceAmber)
-                        .frame(width: 8, height: 8)
-                    Text("Meeting Mode")
-                        .font(.caption)
-                        .foregroundStyle(EGColor.complianceAmber)
+                meetingModeIndicator
+            }
+
+            // Start / Stop button
+            if viewModel.currentPhase == .idle && !viewModel.isMeetingMode {
+                Button("Start Timer") {
+                    viewModel.startTimer()
                 }
+                .buttonStyle(.borderedProminent)
+                .tint(EGColor.accent)
+                .controlSize(.regular)
+                .padding(.top, EGSpacing.xs)
             }
         }
         .padding(.vertical, EGSpacing.md)
+    }
+
+    // MARK: - Meeting Mode Indicator
+
+    private var meetingModeIndicator: some View {
+        HStack(spacing: EGSpacing.xs) {
+            Circle()
+                .fill(EGColor.complianceAmber)
+                .frame(width: 8, height: 8)
+            Text("Meeting Mode — Paused")
+                .font(.caption)
+                .foregroundStyle(EGColor.complianceAmber)
+        }
     }
 
     // MARK: - Compliance Bar
@@ -130,30 +168,36 @@ struct MenuBarPopoverView: View {
             // Pause / Resume
             Button {
                 if viewModel.currentPhase == .idle {
-                    viewModel.resumeTimer()
+                    viewModel.startTimer()
                 } else {
                     viewModel.pauseTimer()
                 }
             } label: {
-                Image(systemName: viewModel.currentPhase == .idle ? "play.fill" : "pause.fill")
-                    .font(.title2)
-                    .foregroundStyle(EGColor.textPrimary)
+                VStack(spacing: 4) {
+                    Image(systemName: viewModel.currentPhase == .idle ? "play.fill" : "pause.fill")
+                        .font(.title2)
+                    Text(viewModel.currentPhase == .idle ? "Start" : "Pause")
+                        .font(.caption2)
+                }
+                .foregroundStyle(EGColor.textPrimary)
             }
             .buttonStyle(.plain)
-            .help(viewModel.currentPhase == .idle ? "Resume" : "Pause")
 
             // Meeting Mode
             Button {
                 viewModel.toggleMeetingMode()
             } label: {
-                Image(systemName: viewModel.isMeetingMode ? "person.fill.checkmark" : "person.fill.badge.minus")
-                    .font(.title2)
-                    .foregroundStyle(
-                        viewModel.isMeetingMode ? EGColor.complianceAmber : EGColor.textPrimary
-                    )
+                VStack(spacing: 4) {
+                    Image(systemName: viewModel.isMeetingMode ? "person.fill.checkmark" : "person.fill.badge.minus")
+                        .font(.title2)
+                    Text("Meeting")
+                        .font(.caption2)
+                }
+                .foregroundStyle(
+                    viewModel.isMeetingMode ? EGColor.complianceAmber : EGColor.textPrimary
+                )
             }
             .buttonStyle(.plain)
-            .help("Meeting Mode")
 
             // Skip
             Button {
@@ -163,12 +207,31 @@ struct MenuBarPopoverView: View {
                     viewModel.skipToBreak()
                 }
             } label: {
-                Image(systemName: "forward.fill")
-                    .font(.title2)
-                    .foregroundStyle(EGColor.textPrimary)
+                VStack(spacing: 4) {
+                    Image(systemName: "forward.fill")
+                        .font(.title2)
+                    Text(viewModel.currentPhase == .breaking ? "Skip" : "Break")
+                        .font(.caption2)
+                }
+                .foregroundStyle(EGColor.textPrimary)
             }
             .buttonStyle(.plain)
-            .help(viewModel.currentPhase == .breaking ? "Skip Break" : "Skip to Break")
+
+            // Upgrade Pro
+            if !EntitlementManager.shared.isPremium {
+                Button {
+                    showPaywall = true
+                } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: "star.fill")
+                            .font(.title2)
+                        Text("Pro")
+                            .font(.caption2)
+                    }
+                    .foregroundStyle(EGColor.proAccent)
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(.vertical, EGSpacing.md)
     }
@@ -180,7 +243,7 @@ struct MenuBarPopoverView: View {
             openWindow(id: "stats")
         } label: {
             HStack {
-                Text("🔥 \(viewModel.todayBreaksCompleted) breaks taken · \(viewModel.todayBreaksSnoozed) snoozed")
+                Text("🔥 \(viewModel.todayBreaksCompleted) breaks · \(viewModel.todayBreaksSnoozed) snoozed · \(viewModel.todayBlinkReminders) blinks")
                     .font(.caption)
                     .foregroundStyle(EGColor.textSecondary)
                 Spacer()
@@ -197,8 +260,17 @@ struct MenuBarPopoverView: View {
 
     private var footerRow: some View {
         HStack {
-            Button("Open Stats") {
+            Button("Statistics") {
                 openWindow(id: "stats")
+            }
+            .buttonStyle(.plain)
+            .font(.caption)
+            .foregroundStyle(EGColor.accent)
+
+            Spacer()
+
+            Button("Settings") {
+                openWindow(id: "settings")
             }
             .buttonStyle(.plain)
             .font(.caption)
