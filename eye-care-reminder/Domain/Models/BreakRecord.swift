@@ -1,35 +1,26 @@
 // BreakRecord.swift
-// EyeGuardian – Domain/Models
+// EyeGuardian — SwiftData Model for Break Events
 
 import Foundation
 import SwiftData
 
-// MARK: - BreakType
-
-/// Categorises how a break event was handled by the user.
-enum BreakType: String, Codable, Sendable {
-    case completed
-    case snoozed
-    case skipped
-}
-
-// MARK: - BreakRecord
-
-/// A single break event stored in SwiftData for compliance tracking.
+/// Persists one record per break event (completed, snoozed, or skipped).
 @Model
 final class BreakRecord {
     var date: Date
-    var type: String          // Stored as raw string for SwiftData compatibility
-    var snoozeDuration: Int?  // Seconds snoozed, nil if not applicable
+    var type: String            // "completed" | "snoozed" | "skipped"
+    var snoozeDuration: Int?    // minutes, only set when type == "snoozed"
+    var workIntervalUsed: Int   // the work interval setting at the time (minutes)
 
-    init(date: Date = .now, type: BreakType, snoozeDuration: Int? = nil) {
+    init(
+        date: Date = .now,
+        type: String,
+        snoozeDuration: Int? = nil,
+        workIntervalUsed: Int
+    ) {
         self.date = date
-        self.type = type.rawValue
+        self.type = type
         self.snoozeDuration = snoozeDuration
-    }
-
-    /// Convenience accessor for the typed enum.
-    var breakType: BreakType {
-        BreakType(rawValue: type) ?? .completed
+        self.workIntervalUsed = workIntervalUsed
     }
 }

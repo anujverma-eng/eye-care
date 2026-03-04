@@ -1,5 +1,5 @@
 // EyeGuardianApp.swift
-// EyeGuardian – App Entry Point
+// EyeGuardian — App Entry Point
 
 import SwiftUI
 import SwiftData
@@ -26,7 +26,12 @@ struct EyeGuardianApp: App {
     init() {
         let container: ModelContainer
         do {
-            container = try ModelContainer(for: BreakRecord.self, BlinkRecord.self)
+            container = try ModelContainer(
+                for: BreakRecord.self,
+                     BlinkRecord.self,
+                     ExerciseRecord.self,
+                     CustomReminder.self
+            )
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
@@ -44,7 +49,7 @@ struct EyeGuardianApp: App {
     // MARK: - Scene
 
     var body: some Scene {
-        // Menu Bar Extra – primary interface
+        // Menu Bar Extra — primary interface
         MenuBarExtra {
             MenuBarPopoverView(viewModel: viewModel)
                 .modelContainer(modelContainer)
@@ -53,7 +58,7 @@ struct EyeGuardianApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        // Settings Window – opened via openWindow(id: "settings")
+        // Settings Window
         Window("Settings", id: "settings") {
             SettingsView(
                 settings: settings,
@@ -68,16 +73,16 @@ struct EyeGuardianApp: App {
         .windowResizability(.contentSize)
         .defaultPosition(.center)
 
-        // Stats Window – opened via openWindow(id: "stats")
+        // Stats Window
         Window("Statistics", id: "stats") {
-            StatsView(viewModel: viewModel)
+            StatsView(viewModel: StatsViewModel(modelContainer: modelContainer))
                 .modelContainer(modelContainer)
         }
         .windowStyle(.titleBar)
         .windowResizability(.contentSize)
         .defaultPosition(.center)
 
-        // Onboarding Window – shown on first launch
+        // Onboarding Window — shown on first launch
         Window("EyeGuardian Setup", id: "onboarding") {
             OnboardingView(
                 settings: settings,
@@ -109,8 +114,7 @@ struct EyeGuardianApp: App {
             Image(systemName: viewModel.menuBarIcon)
                 .symbolRenderingMode(.monochrome)
             Text(viewModel.formattedTime)
-                .font(.system(.caption, design: .monospaced))
-                .monospacedDigit()
+                .font(EGFont.menuBarTimer)
         }
     }
 }

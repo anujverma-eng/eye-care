@@ -1,126 +1,253 @@
 // AppSettings.swift
-// EyeGuardian – Domain/Models
+// EyeGuardian — User Preferences (UserDefaults)
 
+import Foundation
 import SwiftUI
+
+// MARK: - Settings Keys
+
+/// All UserDefaults keys in one place — no inline string literals.
+private enum SettingsKey: String {
+    // Onboarding
+    case hasCompletedOnboarding
+
+    // Timer
+    case workIntervalMinutes
+    case breakDurationSeconds
+    case warningDurationSeconds
+    case snoozeOption1Minutes
+    case snoozeOption2Minutes
+    case snoozeOption3Minutes
+    case overlayStyle
+    case soundEnabled
+
+    // Blink
+    case blinkRemindersEnabled
+    case blinkIntervalMinutes
+    case blinkVisualStyle
+    case blinkAudioStyle
+
+    // Meeting
+    case meetingModeActive
+    case smartMeetingEnabled
+
+    // Pro — Idle Detection
+    case idleDetectionEnabled
+    case idleThresholdMinutes
+
+    // Pro — Eye Exercises
+    case eyeExercisesEnabled
+    case exerciseIntervalMinutes
+
+    // Pro — Schedule Mode
+    case scheduleModeEnabled
+    case scheduleStartHour
+    case scheduleStartMinute
+    case scheduleEndHour
+    case scheduleEndMinute
+    case scheduleDaysOfWeek   // stored as comma-separated ints (1=Mon...7=Sun)
+
+    // Pro — Apple Health
+    case healthSyncEnabled
+}
 
 // MARK: - AppSettings
 
-/// Centralized user preferences persisted via UserDefaults.
-/// Uses `@Observable` with **stored** properties so SwiftUI correctly observes changes.
-/// Each property syncs to UserDefaults on `didSet` and loads from UserDefaults in `init`.
 @MainActor @Observable
 final class AppSettings {
 
-    // MARK: - Timer
-
-    /// Work interval in seconds (default: 1200 = 20 minutes).
-    var workInterval: Int {
-        didSet { UserDefaults.standard.set(workInterval, forKey: "workInterval") }
-    }
-
-    /// Break duration in seconds (default: 20).
-    var breakDuration: Int {
-        didSet { UserDefaults.standard.set(breakDuration, forKey: "breakDuration") }
-    }
-
-    /// Warning duration in seconds before the break starts (default: 5).
-    var warningDuration: Int {
-        didSet { UserDefaults.standard.set(warningDuration, forKey: "warningDuration") }
-    }
-
-    // MARK: - Snooze
-
-    /// Available snooze options in seconds.
-    var snoozeOptions: [Int] {
-        didSet { UserDefaults.standard.set(snoozeOptions, forKey: "snoozeOptions") }
-    }
-
-    // MARK: - Appearance & Sound
-
-    /// When true, shows a full blackout screen; when false, uses a blurred overlay.
-    var useBlackout: Bool {
-        didSet { UserDefaults.standard.set(useBlackout, forKey: "useBlackout") }
-    }
-
-    /// Enable or disable audio cue when break starts/ends.
-    var soundEnabled: Bool {
-        didSet { UserDefaults.standard.set(soundEnabled, forKey: "soundEnabled") }
-    }
-
-    // MARK: - Blink Reminders
-
-    /// Master toggle for blink reminders.
-    var blinkRemindersEnabled: Bool {
-        didSet { UserDefaults.standard.set(blinkRemindersEnabled, forKey: "blinkRemindersEnabled") }
-    }
-
-    /// Blink reminder interval in seconds (default: 120 = 2 minutes).
-    var blinkInterval: Int {
-        didSet { UserDefaults.standard.set(blinkInterval, forKey: "blinkInterval") }
-    }
-
-    /// Visual style for blink reminders.
-    var blinkReminderStyle: BlinkReminderStyle {
-        didSet { UserDefaults.standard.set(blinkReminderStyle.rawValue, forKey: "blinkReminderStyle") }
-    }
-
-    /// Whether to play audio for blink reminders.
-    var blinkAudioEnabled: Bool {
-        didSet { UserDefaults.standard.set(blinkAudioEnabled, forKey: "blinkAudioEnabled") }
-    }
-
-    /// Which audio cue to play for blink reminders.
-    var blinkAudioCue: BlinkAudioCue {
-        didSet { UserDefaults.standard.set(blinkAudioCue.rawValue, forKey: "blinkAudioCue") }
-    }
-
     // MARK: - Onboarding
 
-    /// Set to true after the user completes the 5-step onboarding.
     var hasCompletedOnboarding: Bool {
-        didSet { UserDefaults.standard.set(hasCompletedOnboarding, forKey: "hasCompletedOnboarding") }
+        get { bool(for: .hasCompletedOnboarding) }
+        set { set(newValue, for: .hasCompletedOnboarding) }
     }
 
-    // MARK: - Init
+    // MARK: - Timer Settings
 
-    init() {
-        let ud = UserDefaults.standard
-
-        let storedWork = ud.integer(forKey: "workInterval")
-        self.workInterval = storedWork > 0 ? storedWork.clamped(to: 60...7200) : 1200
-
-        let storedBreak = ud.integer(forKey: "breakDuration")
-        self.breakDuration = storedBreak > 0 ? storedBreak.clamped(to: 5...120) : 20
-
-        let storedWarning = ud.integer(forKey: "warningDuration")
-        self.warningDuration = storedWarning > 0 ? storedWarning.clamped(to: 3...15) : 5
-
-        self.snoozeOptions = (ud.array(forKey: "snoozeOptions") as? [Int]) ?? [60, 300, 600]
-        self.useBlackout = ud.object(forKey: "useBlackout") as? Bool ?? true
-        self.soundEnabled = ud.object(forKey: "soundEnabled") as? Bool ?? true
-
-        self.blinkRemindersEnabled = ud.object(forKey: "blinkRemindersEnabled") as? Bool ?? true
-
-        let storedBlink = ud.integer(forKey: "blinkInterval")
-        self.blinkInterval = storedBlink > 0 ? storedBlink.clamped(to: 10...600) : 120
-
-        let styleRaw = ud.string(forKey: "blinkReminderStyle") ?? ""
-        self.blinkReminderStyle = BlinkReminderStyle(rawValue: styleRaw) ?? .banner
-
-        self.blinkAudioEnabled = ud.object(forKey: "blinkAudioEnabled") as? Bool ?? false
-
-        let cueRaw = ud.string(forKey: "blinkAudioCue") ?? ""
-        self.blinkAudioCue = BlinkAudioCue(rawValue: cueRaw) ?? .chime
-
-        self.hasCompletedOnboarding = ud.bool(forKey: "hasCompletedOnboarding")
+    var workIntervalMinutes: Int {
+        get { integer(for: .workIntervalMinutes, default: 20) }
+        set { set(newValue, for: .workIntervalMinutes) }
     }
-}
 
-// MARK: - Int Helpers
+    var breakDurationSeconds: Int {
+        get { integer(for: .breakDurationSeconds, default: 20) }
+        set { set(newValue, for: .breakDurationSeconds) }
+    }
 
-extension Int {
-    /// Clamps self within the given range.
-    func clamped(to range: ClosedRange<Int>) -> Int {
-        Swift.min(Swift.max(self, range.lowerBound), range.upperBound)
+    var warningDurationSeconds: Int {
+        get { integer(for: .warningDurationSeconds, default: 5) }
+        set { set(newValue, for: .warningDurationSeconds) }
+    }
+
+    var snoozeOption1Minutes: Int {
+        get { integer(for: .snoozeOption1Minutes, default: 1) }
+        set { set(newValue, for: .snoozeOption1Minutes) }
+    }
+
+    var snoozeOption2Minutes: Int {
+        get { integer(for: .snoozeOption2Minutes, default: 5) }
+        set { set(newValue, for: .snoozeOption2Minutes) }
+    }
+
+    var snoozeOption3Minutes: Int {
+        get { integer(for: .snoozeOption3Minutes, default: 10) }
+        set { set(newValue, for: .snoozeOption3Minutes) }
+    }
+
+    var overlayStyle: OverlayStyle {
+        get {
+            let raw = string(for: .overlayStyle, default: OverlayStyle.blackout.rawValue)
+            return OverlayStyle(rawValue: raw) ?? .blackout
+        }
+        set { set(newValue.rawValue, for: .overlayStyle) }
+    }
+
+    var soundEnabled: Bool {
+        get { bool(for: .soundEnabled, default: true) }
+        set { set(newValue, for: .soundEnabled) }
+    }
+
+    // MARK: - Blink Settings
+
+    var blinkRemindersEnabled: Bool {
+        get { bool(for: .blinkRemindersEnabled, default: true) }
+        set { set(newValue, for: .blinkRemindersEnabled) }
+    }
+
+    var blinkIntervalMinutes: Int {
+        get { integer(for: .blinkIntervalMinutes, default: 2) }
+        set { set(newValue, for: .blinkIntervalMinutes) }
+    }
+
+    var blinkVisualStyle: BlinkReminderStyle {
+        get {
+            let raw = string(for: .blinkVisualStyle, default: BlinkReminderStyle.banner.rawValue)
+            return BlinkReminderStyle(rawValue: raw) ?? .banner
+        }
+        set { set(newValue.rawValue, for: .blinkVisualStyle) }
+    }
+
+    var blinkAudioStyle: BlinkAudioStyle {
+        get {
+            let raw = string(for: .blinkAudioStyle, default: BlinkAudioStyle.none.rawValue)
+            return BlinkAudioStyle(rawValue: raw) ?? .none
+        }
+        set { set(newValue.rawValue, for: .blinkAudioStyle) }
+    }
+
+    // MARK: - Meeting Mode
+
+    var meetingModeActive: Bool {
+        get { bool(for: .meetingModeActive) }
+        set { set(newValue, for: .meetingModeActive) }
+    }
+
+    var smartMeetingEnabled: Bool {
+        get { bool(for: .smartMeetingEnabled) }
+        set { set(newValue, for: .smartMeetingEnabled) }
+    }
+
+    // MARK: - Pro: Idle Detection
+
+    var idleDetectionEnabled: Bool {
+        get { bool(for: .idleDetectionEnabled) }
+        set { set(newValue, for: .idleDetectionEnabled) }
+    }
+
+    var idleThresholdMinutes: Int {
+        get { integer(for: .idleThresholdMinutes, default: 2) }
+        set { set(newValue, for: .idleThresholdMinutes) }
+    }
+
+    // MARK: - Pro: Eye Exercises
+
+    var eyeExercisesEnabled: Bool {
+        get { bool(for: .eyeExercisesEnabled) }
+        set { set(newValue, for: .eyeExercisesEnabled) }
+    }
+
+    var exerciseIntervalMinutes: Int {
+        get { integer(for: .exerciseIntervalMinutes, default: 120) }
+        set { set(newValue, for: .exerciseIntervalMinutes) }
+    }
+
+    // MARK: - Pro: Schedule Mode
+
+    var scheduleModeEnabled: Bool {
+        get { bool(for: .scheduleModeEnabled) }
+        set { set(newValue, for: .scheduleModeEnabled) }
+    }
+
+    var scheduleStartHour: Int {
+        get { integer(for: .scheduleStartHour, default: 9) }
+        set { set(newValue, for: .scheduleStartHour) }
+    }
+
+    var scheduleStartMinute: Int {
+        get { integer(for: .scheduleStartMinute, default: 0) }
+        set { set(newValue, for: .scheduleStartMinute) }
+    }
+
+    var scheduleEndHour: Int {
+        get { integer(for: .scheduleEndHour, default: 18) }
+        set { set(newValue, for: .scheduleEndHour) }
+    }
+
+    var scheduleEndMinute: Int {
+        get { integer(for: .scheduleEndMinute, default: 0) }
+        set { set(newValue, for: .scheduleEndMinute) }
+    }
+
+    var scheduleDaysOfWeek: Set<Int> {
+        get {
+            let raw = string(for: .scheduleDaysOfWeek, default: "1,2,3,4,5")
+            let parts = raw.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            return Set(parts)
+        }
+        set {
+            let sorted = newValue.sorted()
+            set(sorted.map(String.init).joined(separator: ","), for: .scheduleDaysOfWeek)
+        }
+    }
+
+    // MARK: - Pro: Apple Health
+
+    var healthSyncEnabled: Bool {
+        get { bool(for: .healthSyncEnabled) }
+        set { set(newValue, for: .healthSyncEnabled) }
+    }
+
+    // MARK: - Snooze Options Array
+
+    var snoozeOptions: [Int] {
+        [snoozeOption1Minutes, snoozeOption2Minutes, snoozeOption3Minutes]
+    }
+
+    // MARK: - Work Interval in Seconds
+
+    var workIntervalSeconds: Int { workIntervalMinutes * 60 }
+    var blinkIntervalSeconds: Int { blinkIntervalMinutes * 60 }
+
+    // MARK: - Private Helpers
+
+    private let defaults = UserDefaults.standard
+
+    private func bool(for key: SettingsKey, default defaultValue: Bool = false) -> Bool {
+        if defaults.object(forKey: key.rawValue) == nil { return defaultValue }
+        return defaults.bool(forKey: key.rawValue)
+    }
+
+    private func integer(for key: SettingsKey, default defaultValue: Int = 0) -> Int {
+        if defaults.object(forKey: key.rawValue) == nil { return defaultValue }
+        return defaults.integer(forKey: key.rawValue)
+    }
+
+    private func string(for key: SettingsKey, default defaultValue: String = "") -> String {
+        defaults.string(forKey: key.rawValue) ?? defaultValue
+    }
+
+    private func set(_ value: Any, for key: SettingsKey) {
+        defaults.set(value, forKey: key.rawValue)
     }
 }
