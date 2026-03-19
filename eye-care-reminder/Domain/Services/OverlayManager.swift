@@ -1,206 +1,177 @@
 // OverlayManager.swift
-// EyeGuardian – Domain/Services
+// EyeGuardian — NSWindow Overlay Management
 
 import AppKit
 import SwiftUI
 
 // MARK: - OverlayManager
 
-/// Creates and manages `.screenSaver`-level NSWindows that cover all screens.
-/// Hosts SwiftUI overlay views (Warning / Blackout / Blink) via `NSHostingView`.
+/// Creates and manages full-screen overlay windows across all screens and Spaces.
+/// All overlay window creation MUST go through this manager.
 @MainActor @Observable
 final class OverlayManager {
 
-    // MARK: - State
+    // MARK: - Active Windows
 
-    private(set) var isShowingOverlay: Bool = false
-    private var overlayWindows: [NSWindow] = []
-    private var blinkWindow: NSWindow?
-    nonisolated(unsafe) private var screenObserver: Any?
+    private var warningWindows: [NSWindow] = []
+    private var breakWindows: [NSWindow] = []
+    private var blinkWindows: [NSWindow] = []
 
-    // MARK: - Init
+    // MARK: - Show Warning Overlay
 
-    init() {
-        observeScreenChanges()
-    }
-
-    // MARK: - Break Overlays
-
-    /// Shows the warning overlay (5-second pre-break) on all screens.
-    func showWarning(
-        secondsRemaining: Int,
-        snoozeOptions: [Int],
-        onSnooze: @escaping (Int) -> Void
-    ) {
-        let content = WarningOverlayView(
-            secondsRemaining: secondsRemaining,
-            snoozeOptions: snoozeOptions,
-            onSnooze: onSnooze
+    func showWarning<Content: View>(@ViewBuilder content: () -> Content) {
+        dismissWarning()
+        let view = content()
+        warningWindows = makeOverlayWindows(
+            content: view,
+            level: .screenSaver,
+            ignoresMouseEvents: false,
+            backgroundColor: NSColor.black.withAlphaComponent(0.85)
         )
-        showOverlay(with: content)
     }
 
-    /// Shows the blackout overlay (break enforcement) on all screens.
-    func showBlackout(
-        secondsRemaining: Int,
-        breakDuration: Int,
-        useBlackout: Bool
-    ) {
-        let content = BlackoutOverlayView(
-            secondsRemaining: secondsRemaining,
-            breakDuration: breakDuration,
-            useBlackout: useBlackout
+    func dismissWarning() {
+        fadeOutAndClose(windows: warningWindows)
+        warningWindows = []
+    }
+
+    // MARK: - Show Break Overlay
+
+    func showBreak<Content: View>(style: OverlayStyle, @ViewBuilder content: () -> Content) {
+        dismissBreak()
+        let view = content()
+        let bgColor: NSColor = style == .blackout
+            ? .black
+            : .black.withAlphaComponent(0.7)
+
+        breakWindows = makeOverlayWindows(
+            content: view,
+            level: .screenSaver,
+            ignoresMouseEvents: true,
+            backgroundColor: bgColor,
+            useVibrancy: style == .blur
         )
-        showOverlay(with: content)
     }
 
-    /// Updates the countdown on existing overlay windows.
-    func updateOverlay<Content: View>(with content: Content) {
-        for window in overlayWindows {
-            window.contentView = NSHostingView(rootView: content)
-        }
+    func dismissBreak() {
+        fadeOutAndClose(windows: breakWindows)
+        breakWindows = []
     }
 
-    /// Dismisses all overlay windows with a fade-out.
-    func dismiss() {
-        for window in overlayWindows {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.3
-                window.animator().alphaValue = 0
-            } completionHandler: { [weak window] in
-                window?.orderOut(nil)
-                window?.alphaValue = 1
-            }
-        }
-        overlayWindows.removeAll()
-        isShowingOverlay = false
-    }
+    // MARK: - Show Blink Overlay
 
-    // MARK: - Blink Reminder Overlay
+    func showBlink<Content: View>(@ViewBuilder content: () -> Content) {
+        dismissBlink()
+        let view = content()
+        blinkWindows = makeOverlayWindows(
+            content: view,
+            level: .popUpMenu,
+            ignoresMouseEvents: true,
+            backgroundColor: .clear
+        )
 
-    /// Shows a lightweight blink reminder on the main screen only.
-    /// Auto-dismisses after 1 second. Non-interactive (`ignoresMouseEvents = true`).
-    func showBlinkReminder(style: BlinkReminderStyle) {
-        dismissBlinkReminder()
-
-        guard let mainScreen = NSScreen.main else { return }
-
-        let window = createBlinkWindow(for: mainScreen)
-
-        switch style {
-        case .banner:
-            window.contentView = NSHostingView(rootView: BlinkBannerView())
-        case .flash:
-            window.contentView = NSHostingView(rootView: BlinkFlashView())
-        case .animatedEye:
-            window.contentView = NSHostingView(rootView: BlinkAnimatedEyeView())
-        }
-
-        window.alphaValue = 1
-        window.orderFrontRegardless()
-        blinkWindow = window
-
-        // Auto-dismiss after 1.1 seconds (allow animations to complete)
-        Task {
+        // Auto-dismiss after 1.1 seconds
+        Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.1))
-            dismissBlinkReminder()
+            self?.dismissBlink()
         }
     }
 
-    /// Dismisses the blink reminder window if visible.
-    func dismissBlinkReminder() {
-        blinkWindow?.orderOut(nil)
-        blinkWindow = nil
+    func dismissBlink() {
+        fadeOutAndClose(windows: blinkWindows)
+        blinkWindows = []
     }
 
-    // MARK: - Private Helpers
+    // MARK: - Show Blink Flash (special case — full screen white flash)
 
-    private func showOverlay<Content: View>(with content: Content) {
-        dismiss() // Clear any existing overlays
+    func showFlash() {
+        let windows = makeOverlayWindows(
+            content: Color.white.opacity(0.08),
+            level: .popUpMenu,
+            ignoresMouseEvents: true,
+            backgroundColor: .clear
+        )
 
-        for screen in NSScreen.screens {
-            let window = createOverlayWindow(for: screen)
-            window.contentView = NSHostingView(rootView: content)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.0))
+            self.fadeOutAndClose(windows: windows)
+        }
+    }
+
+    // MARK: - Dismiss All
+
+    func dismissAll() {
+        dismissWarning()
+        dismissBreak()
+        dismissBlink()
+    }
+
+    // MARK: - Window Factory
+
+    private func makeOverlayWindows<Content: View>(
+        content: Content,
+        level: NSWindow.Level,
+        ignoresMouseEvents: Bool,
+        backgroundColor: NSColor,
+        useVibrancy: Bool = false
+    ) -> [NSWindow] {
+        NSScreen.screens.map { screen in
+            let window = NSWindow(
+                contentRect: screen.frame,
+                styleMask: .borderless,
+                backing: .buffered,
+                defer: false
+            )
+            window.level = level
+            window.isOpaque = false
+            window.backgroundColor = backgroundColor
+            window.ignoresMouseEvents = ignoresMouseEvents
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            window.hasShadow = false
+            window.isReleasedWhenClosed = false
+
+            if useVibrancy {
+                let visualEffect = NSVisualEffectView(frame: screen.frame)
+                visualEffect.material = .fullScreenUI
+                visualEffect.blendingMode = .behindWindow
+                visualEffect.state = .active
+                window.contentView = visualEffect
+            }
+
+            let hostingView = NSHostingView(rootView: content)
+            hostingView.frame = screen.frame
+
+            if useVibrancy, let effectView = window.contentView as? NSVisualEffectView {
+                hostingView.frame = effectView.bounds
+                effectView.addSubview(hostingView)
+            } else {
+                window.contentView = hostingView
+            }
+
             window.alphaValue = 0
             window.orderFrontRegardless()
 
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.3
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = EGLayout.overlayFadeDuration
                 window.animator().alphaValue = 1
             }
 
-            overlayWindows.append(window)
+            return window
         }
-
-        isShowingOverlay = true
     }
 
-    private func createOverlayWindow(for screen: NSScreen) -> NSWindow {
-        let window = NSWindow(
-            contentRect: screen.frame,
-            styleMask: .borderless,
-            backing: .buffered,
-            defer: false,
-            screen: screen
-        )
-        window.level = .screenSaver
-        window.collectionBehavior = [
-            .canJoinAllSpaces,
-            .fullScreenAuxiliary,
-            .stationary
-        ]
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.ignoresMouseEvents = false
-        window.hasShadow = false
-        window.isReleasedWhenClosed = false
-        return window
-    }
+    // MARK: - Fade Out & Close
 
-    /// Creates a lightweight, non-interactive window for blink reminders.
-    /// Uses `.popUpMenu` level — above most apps but below break overlays.
-    private func createBlinkWindow(for screen: NSScreen) -> NSWindow {
-        let window = NSWindow(
-            contentRect: screen.frame,
-            styleMask: .borderless,
-            backing: .buffered,
-            defer: false,
-            screen: screen
-        )
-        window.level = .popUpMenu
-        window.collectionBehavior = [
-            .canJoinAllSpaces,
-            .fullScreenAuxiliary,
-            .stationary
-        ]
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.ignoresMouseEvents = true  // Never blocks input
-        window.hasShadow = false
-        window.isReleasedWhenClosed = false
-        return window
-    }
-
-    // MARK: - Screen Change Observation
-
-    private func observeScreenChanges() {
-        screenObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.isShowingOverlay else { return }
-                // Rebuild overlay windows for the new screen configuration
-                self.overlayWindows.forEach { $0.orderOut(nil) }
-                self.overlayWindows.removeAll()
-
-                for screen in NSScreen.screens {
-                    let window = self.createOverlayWindow(for: screen)
-                    window.orderFrontRegardless()
-                    self.overlayWindows.append(window)
+    private func fadeOutAndClose(windows: [NSWindow]) {
+        for window in windows {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = EGLayout.overlayFadeDuration
+                window.animator().alphaValue = 0
+            }, completionHandler: { [window] in
+                MainActor.assumeIsolated {
+                    window.close()
                 }
-            }
+            })
         }
     }
 }

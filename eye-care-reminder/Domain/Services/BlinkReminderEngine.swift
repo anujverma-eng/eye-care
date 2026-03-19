@@ -1,94 +1,93 @@
 // BlinkReminderEngine.swift
-// EyeGuardian – Domain/Services
+// EyeGuardian — Independent Blink Reminder Timer
 
 import Foundation
 
+// MARK: - BlinkReminderDelegate
+
+@MainActor
+protocol BlinkReminderDelegate: AnyObject {
+    func blinkReminderDidFire()
+}
+
 // MARK: - BlinkReminderEngine
 
-/// Independent timer that fires blink reminders between 20-minute break cycles.
-/// Runs on MainActor since it directly drives UI state.
+/// Runs independently from the main break timer.
+/// Fires a blink reminder at a configurable interval, resets on break, pauses during meeting mode.
 @MainActor @Observable
 final class BlinkReminderEngine {
 
     // MARK: - State
 
     private(set) var isRunning: Bool = false
-    private(set) var isPaused: Bool = false
+    private(set) var secondsUntilNextBlink: Int = 0
 
-    private let settings: AppSettings
+    // MARK: - Config
+
+    var intervalSeconds: Int = 120  // default 2 minutes
+
+    // MARK: - Delegate
+
+    weak var delegate: (any BlinkReminderDelegate)?
+
+    // MARK: - Private
+
     private var timerTask: Task<Void, Never>?
 
-    /// Called each time a blink reminder should display.
-    var onBlinkReminder: (() -> Void)?
+    // MARK: - Start / Stop
 
-    // MARK: - Init
-
-    init(settings: AppSettings) {
-        self.settings = settings
-    }
-
-    // MARK: - Public API
-
-    /// Start the blink reminder loop. Respects `blinkRemindersEnabled`.
     func start() {
-        guard settings.blinkRemindersEnabled else { return }
         stop()
         isRunning = true
-        isPaused = false
-        scheduleNext()
+        secondsUntilNextBlink = intervalSeconds
+        startCountdown()
     }
 
-    /// Stop and clear the blink timer entirely.
     func stop() {
         timerTask?.cancel()
         timerTask = nil
         isRunning = false
-        isPaused = false
+        secondsUntilNextBlink = 0
     }
 
-    /// Pause without losing state (e.g. Meeting Mode).
     func pause() {
-        guard isRunning, !isPaused else { return }
         timerTask?.cancel()
         timerTask = nil
-        isPaused = true
+        isRunning = false
     }
 
-    /// Resume after a pause.
     func resume() {
-        guard isRunning, isPaused else { return }
-        isPaused = false
-        scheduleNext()
+        guard !isRunning else { return }
+        isRunning = true
+        startCountdown()
     }
 
-    /// Reset timer back to the configured interval (e.g. after a main break).
+    /// Reset the blink timer (called when a main break occurs).
     func reset() {
-        guard isRunning else { return }
         timerTask?.cancel()
         timerTask = nil
-        isPaused = false
-        scheduleNext()
+        secondsUntilNextBlink = intervalSeconds
+        if isRunning {
+            startCountdown()
+        }
     }
 
-    // MARK: - Private
+    // MARK: - Countdown
 
-    private func scheduleNext() {
-        let interval = settings.blinkInterval
-
+    private func startCountdown() {
+        timerTask?.cancel()
         timerTask = Task { [weak self] in
-            do {
-                try await Task.sleep(for: .seconds(interval))
-            } catch {
-                return // cancelled
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self else { return }
+
+                self.secondsUntilNextBlink -= 1
+
+                if self.secondsUntilNextBlink <= 0 {
+                    self.delegate?.blinkReminderDidFire()
+                    self.secondsUntilNextBlink = self.intervalSeconds
+                }
             }
-
-            guard let self, !Task.isCancelled else { return }
-
-            // Fire the reminder
-            self.onBlinkReminder?()
-
-            // Schedule the next one
-            self.scheduleNext()
         }
     }
 }

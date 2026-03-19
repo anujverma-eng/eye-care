@@ -1,80 +1,59 @@
 // PermissionsManager.swift
-// EyeGuardian – Domain/Services
+// EyeGuardian — Accessibility Permission Handling
 
+import Foundation
 import AppKit
-import UserNotifications
 
 // MARK: - PermissionsManager
 
-/// Checks and requests system permissions required by EyeGuardian.
-/// - Accessibility (AXIsProcessTrusted): needed for .screenSaver-level overlays.
-/// - Notifications: optional push/banner alerts.
+/// Checks and requests Accessibility (AX) permission.
 @MainActor @Observable
 final class PermissionsManager {
 
-    // MARK: - Published State
+    // MARK: - State
 
-    var isAccessibilityGranted: Bool = false
-    var isNotificationGranted: Bool = false
-
-    // MARK: - Polling
-
+    private(set) var isAccessibilityGranted: Bool = false
     private var pollingTask: Task<Void, Never>?
 
-    // MARK: - Accessibility
+    // MARK: - Init
 
-    /// Returns current AX trust status (non-prompting check).
+    init() {
+        checkAccessibility()
+    }
+
+    // MARK: - Check Permission
+
     func checkAccessibility() {
         isAccessibilityGranted = AXIsProcessTrusted()
     }
 
-    /// Opens System Settings → Privacy → Accessibility and prompts for trust.
-    func requestAccessibility() {
-        // The key is "AXTrustedCheckOptionPrompt" — using the string directly
-        // avoids Swift 6 concurrency issues with the global CFString variable.
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
-        // Start polling for the user to flip the toggle
-        startPolling()
-    }
+    // MARK: - Request Permission
 
-    /// Opens the Accessibility pane directly.
-    func openAccessibilitySettings() {
+    /// Opens System Settings → Accessibility and starts polling for the grant.
+    func requestAccessibility() {
+        // Prompt the system trust dialog
+        let key = "AXTrustedCheckOptionPrompt" as CFString
+        let options = [key: true] as CFDictionary
+        AXIsProcessTrustedWithOptions(options)
+
+        // Also open System Settings directly
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
-        startPolling()
     }
 
-    // MARK: - Notifications
+    // MARK: - Polling
 
-    func checkNotifications() async {
-        let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-        isNotificationGranted = settings.authorizationStatus == .authorized
-    }
-
-    func requestNotifications() async {
-        let center = UNUserNotificationCenter.current()
-        do {
-            let granted = try await center.requestAuthorization(options: [.alert, .sound])
-            isNotificationGranted = granted
-        } catch {
-            isNotificationGranted = false
-        }
-    }
-
-    // MARK: - Polling for Accessibility Changes
-
+    /// Polls every 2 seconds for accessibility status. Stops when granted or cancelled.
     func startPolling() {
-        pollingTask?.cancel()
+        stopPolling()
         pollingTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled else { return }
                 self?.checkAccessibility()
                 if self?.isAccessibilityGranted == true {
-                    return // Stop polling once granted
+                    return
                 }
             }
         }
